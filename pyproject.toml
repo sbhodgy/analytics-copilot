@@ -1,0 +1,29 @@
+[project]
+name = "analytics-copilot"
+version = "0.1.0"
+description = "Analytics Copilot monorepo workspace"
+readme = "README.md"
+requires-python = ">=3.12"
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["backend", "frontend"]
+
+[dependency-groups]
+dev = [
+    "black>=26.5.1",
+    "pylint>=4.0.5",
+]
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+
+[tool.pylint.main]
+# Allow pylint to resolve backend.* absolute imports when run from the project root.
+init-hook = 'import sys; sys.path.insert(0, ".")'
+
+[tool.pylint.format]
+max-line-length = 100

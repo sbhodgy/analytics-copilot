@@ -1,0 +1,88 @@
+burst:
+  definition: A failure event where a water main pipe ruptures or leaks
+  table: bursts
+  synonyms: [failure, break, leak, rupture]
+
+burst_rate:
+  definition: >
+    The number of bursts per 1000 km of pipe. Industry-standard unit for comparing
+    failure frequency across materials, age cohorts, or the whole network.
+    Formula: COUNT(bursts) * 1,000,000 / pipe_length_m. See burst_rate_per_1000km
+    in metrics.yaml for the correct SQL pattern and denominator rules.
+  tables: [bursts, pipes]
+  synonyms: [burst rate, failure rate, burst frequency, failure frequency,
+             bursts per km, bursts per 1000km, burst rate per km, network performance,
+             pipe performance, failure rate per km]
+
+pipe:
+  definition: A water main pipe segment in the network
+  table: pipes
+  synonyms: [main, water main, asset]
+
+work_order:
+  definition: Unique identifier for a burst repair job
+  table: bursts
+  column: work_order
+
+pipe_id:
+  definition: Unique identifier for a pipe segment
+  table: pipes
+  column: pipe_id
+
+material:
+  definition: The material a pipe is made from (e.g. Ductile Iron, PVC, Cast Iron, HDPE)
+  table: pipes
+  column: material
+
+install_year:
+  definition: The year the pipe was installed
+  table: pipes
+  column: install_year
+
+pipe_age:
+  definition: >
+    The age of a pipe in years, derived as the current year minus install_year.
+    Expression: (CAST(strftime('%Y', 'now') AS INTEGER) - install_year) AS pipe_age_years.
+    Group into decade cohorts with (install_year / 10) * 10. Use for age-related
+    failure analysis, oldest/newest pipes, or age-cohort burst rates.
+  table: pipes
+  synonyms: [age, pipe age, asset age, how old, years old, age cohort, cohort,
+             oldest, newest, age group, decade, installation decade]
+
+diameter:
+  definition: >
+    The internal diameter of a pipe in millimetres. Valid values: 100, 150, 200,
+    250, 300 mm. Column name is diameter_mm.
+  table: pipes
+  column: diameter_mm
+  synonyms: [diameter, pipe diameter, size, pipe size, width, bore, DN, diameter class]
+
+deterioration:
+  definition: >
+    Deterioration refers to year-on-year change in burst frequency for a pipe, material,
+    or the whole network. It is measured by comparing the number of bursts in one year
+    against the previous year. A positive change (more bursts) indicates deterioration;
+    a negative change (fewer bursts) indicates improvement. Use a subquery or CTE that
+    counts bursts per year, then computes the difference and percentage change between
+    consecutive years using LAG() or a self-join on year-1.
+  table: bursts
+  synonyms: [deteriorating, degradation, worsening, decline, year on year change,
+             year-on-year change, year-over-year, YoY, ageing, aging, condition trend,
+             performance trend, getting worse, increasing failures]
+
+pipes_table:
+  definition: >
+    The pipes table holds every pipe segment in the water network — approximately
+    400,000 segments totalling ~55,000 km, with install years ranging 1960-2020.
+    Use get_db_schema for full column details.
+  table: pipes
+  synonyms: [pipes data, pipe dataset, pipes table, pipe assets, network assets, available data, dataset]
+
+bursts_table:
+  definition: >
+    The bursts table holds every recorded burst/failure event — 6,500-8,500+ events
+    per year, covering 2015-2025. Repair duration is derived as
+    (julianday(end_date) - julianday(start_date)) * 24 hours.
+    Use get_db_schema for full column details.
+  table: bursts
+  synonyms: [bursts data, burst dataset, bursts table, failure events, repair records, available data, dataset]

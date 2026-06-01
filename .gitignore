@@ -1,0 +1,37 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Environment variables
+.env
+
+# Databases (generated — run backend/db/init_db.py to recreate)
+datasets/*.db
+
+# ChromaDB vector store (auto-built on first API startup from semantic_layer/ YAML files)
+.chroma/
+
+# Tool caches
+.pylint.d/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Test / coverage artefacts
+.coverage
+htmlcov/
+junit*.xml
+
+# Logs
+*.log
+
+# OS noise
+.DS_Store
+Thumbs.db

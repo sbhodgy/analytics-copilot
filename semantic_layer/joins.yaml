@@ -1,0 +1,11 @@
+- left: pipes
+  right: bursts
+  join_on: pipe_id
+  type: LEFT
+  description: >
+    Canonical join for burst rate and coverage queries — drive from pipes so all
+    pipe segments remain in the denominator regardless of whether they have burst
+    events (pipes LEFT JOIN bursts ON b.pipe_id = p.pipe_id).
+    For pure event queries where every row must have a burst (raw counts, durations,
+    filtering to specific burst attributes), INNER JOIN is also valid and may be
+    written as bursts JOIN pipes ON b.pipe_id = p.pipe_id.

@@ -1,0 +1,134 @@
+- name: burst_count
+  description: Total number of pipe burst events
+  table: bursts
+  column: work_order
+  aggregation: COUNT
+
+- name: burst_duration_hours
+  description: Duration of a burst event in hours from start_date to end_date
+  table: bursts
+  expression: "(julianday(end_date) - julianday(start_date)) * 24"
+  sql_fragment: "AVG((julianday(end_date) - julianday(start_date)) * 24) AS avg_duration_hours"
+
+- name: pipe_length_m
+  description: Length of a pipe segment in metres
+  table: pipes
+  column: length_m
+  aggregation: SUM
+
+- name: burst_rate_per_1000km
+  description: >-
+    Number of bursts per 1000 km of pipe. The denominator MUST always be the
+    correct static pipe length — never the length of only the pipes that appear in
+    the result rows (which shrinks the denominator and inflates the rate).
+    CRITICAL — grouping rules:
+    (1) No split dimension (single rate or rate by year only): use
+        (SELECT SUM(length_m) FROM pipes) as a scalar subquery so the denominator
+        is always the full network length regardless of grouping.
+    (2) Split by a pipe attribute such as material: use a CTE to compute each
+        group's static pipe length BEFORE joining to bursts, then JOIN the CTE
+        back to the burst counts. Never compute SUM(p.length_m) inside a query
+        that is also grouped by a burst column (e.g. year) — doing so only sums
+        the length of pipes that burst in that period, not the full group length.
+        Example CTE pattern for burst rate by year and material:
+          WITH mat_length AS (
+            SELECT material, SUM(length_m) AS total_length FROM pipes GROUP BY material
+          ),
+          yearly_bursts AS (
+            SELECT strftime('%Y', b.start_date) AS year, p.material, COUNT(*) AS burst_count
+            FROM bursts b JOIN pipes p ON b.pipe_id = p.pipe_id GROUP BY year, p.material
+          )
+          SELECT yb.year, yb.material,
+            ROUND(yb.burst_count * 1000000.0 / ml.total_length, 2) AS burst_rate_per_1000km
+          FROM yearly_bursts yb JOIN mat_length ml ON yb.material = ml.material
+          ORDER BY yb.year, yb.material
+    CRITICAL: do NOT put year/date filters in a WHERE clause on burst columns —
+    this converts LEFT JOIN to INNER JOIN and shrinks the denominator. Apply such
+    filters inside COUNT(CASE WHEN ... THEN b.work_order END) instead.
+    Formula: burst_count * 1,000,000 / group_pipe_length_m.
+  tables: [pipes, bursts]
+  sql_fragment: >
+    COUNT(b.work_order) * 1000000.0 / (SELECT SUM(length_m) FROM pipes) AS burst_rate_per_1000km
+  sql_year_filtered_fragment: >
+    COUNT(CASE WHEN strftime('%Y', b.start_date) = '<year>' THEN b.work_order END)
+    * 1000000.0 / (SELECT SUM(length_m) FROM pipes) AS burst_rate_per_1000km
+  join_required: "FROM pipes p LEFT JOIN bursts b ON b.pipe_id = p.pipe_id (no WHERE on burst columns)"
+
+- name: year_on_year_change
+  description: >-
+    Year-on-year change in burst count. Use for any question about trends,
+    deterioration, improvement, or rate of change over time. Always returns
+    year, burst_count, change (absolute), and pct_change (percentage).
+  tables: [bursts]
+  sql_pattern: >
+    WITH yearly AS (
+      SELECT strftime('%Y', start_date) AS year, COUNT(*) AS burst_count
+      FROM bursts
+      GROUP BY year
+    )
+    SELECT
+      curr.year,
+      curr.burst_count,
+      curr.burst_count - prev.burst_count AS change,
+      ROUND((curr.burst_count - prev.burst_count) * 100.0 / prev.burst_count, 1) AS pct_change
+    FROM yearly curr
+    JOIN yearly prev ON CAST(curr.year AS INTEGER) = CAST(prev.year AS INTEGER) + 1
+    ORDER BY curr.year
+
+- name: cumulative_bursts
+  description: Running total of bursts over time — use for cumulative trend charts.
+  table: bursts
+  sql_pattern: >
+    SELECT
+      strftime('%Y', start_date) AS year,
+      COUNT(*) AS burst_count,
+      SUM(COUNT(*)) OVER (ORDER BY strftime('%Y', start_date)) AS cumulative_bursts
+    FROM bursts
+    GROUP BY year
+    ORDER BY year
+
+- name: material_share
+  description: >-
+    Percentage share of burst count by pipe material. Use for distribution questions
+    such as "what proportion" or "breakdown by material". Drive from pipes with LEFT
+    JOIN so materials with zero bursts still appear in the result.
+  tables: [pipes, bursts]
+  sql_pattern: >
+    SELECT
+      p.material,
+      COUNT(b.work_order) AS burst_count,
+      ROUND(COUNT(b.work_order) * 100.0 / SUM(COUNT(b.work_order)) OVER (), 1) AS pct_of_total
+    FROM pipes p
+    LEFT JOIN bursts b ON b.pipe_id = p.pipe_id
+    GROUP BY p.material
+    ORDER BY burst_count DESC
+
+- name: pipe_age_years
+  description: >-
+    Age of a pipe in years from its install_year to today. Use for age cohort analysis,
+    finding oldest/newest pipes, or correlating age with burst frequency. Group into
+    decade cohorts with (install_year / 10) * 10 to form decade buckets.
+    Use a CTE to compute pipe_count and total_length per cohort first, then join to
+    burst counts — never SUM(length_m) in a query also joined to bursts, as repeated
+    rows inflate the length sum.
+  table: pipes
+  expression: "(CAST(strftime('%Y', 'now') AS INTEGER) - install_year)"
+  sql_fragment: "(CAST(strftime('%Y', 'now') AS INTEGER) - install_year) AS pipe_age_years"
+  sql_cohort_pattern: >
+    WITH pipe_cohorts AS (
+      SELECT (install_year / 10) * 10 AS decade_installed,
+        COUNT(*) AS pipe_count, SUM(length_m) AS total_length_m
+      FROM pipes GROUP BY decade_installed
+    ),
+    burst_cohorts AS (
+      SELECT (p.install_year / 10) * 10 AS decade_installed, COUNT(*) AS burst_count
+      FROM bursts b JOIN pipes p ON b.pipe_id = p.pipe_id
+      GROUP BY decade_installed
+    )
+    SELECT pc.decade_installed, pc.pipe_count,
+      ROUND(pc.total_length_m / 1000.0, 1) AS network_km,
+      COALESCE(bc.burst_count, 0) AS burst_count,
+      ROUND(COALESCE(bc.burst_count, 0) * 1000000.0 / pc.total_length_m, 2) AS burst_rate_per_1000km
+    FROM pipe_cohorts pc
+    LEFT JOIN burst_cohorts bc ON pc.decade_installed = bc.decade_installed
+    ORDER BY pc.decade_installed

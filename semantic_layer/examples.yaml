@@ -1,0 +1,250 @@
+- question: How many bursts occurred in 2020?
+  sql: >
+    SELECT COUNT(*) AS burst_count
+    FROM bursts
+    WHERE strftime('%Y', start_date) = '2020'
+
+- question: Which pipe material has the most bursts?
+  sql: >
+    SELECT p.material, COUNT(*) AS burst_count
+    FROM bursts b
+    JOIN pipes p ON b.pipe_id = p.pipe_id
+    GROUP BY p.material
+    ORDER BY burst_count DESC
+
+- question: What is the average burst duration in hours per year?
+  sql: >
+    SELECT
+      strftime('%Y', start_date) AS year,
+      AVG((julianday(end_date) - julianday(start_date)) * 24) AS avg_duration_hours
+    FROM bursts
+    GROUP BY year
+    ORDER BY year
+
+- question: How many bursts occurred on pipes installed before 1980?
+  sql: >
+    SELECT COUNT(*) AS burst_count
+    FROM bursts b
+    JOIN pipes p ON b.pipe_id = p.pipe_id
+    WHERE p.install_year < 1980
+
+- question: Plot the number of bursts per year split by material
+  sql: >
+    SELECT
+      strftime('%Y', b.start_date) AS year,
+      p.material,
+      COUNT(*) AS burst_count
+    FROM bursts b
+    JOIN pipes p ON b.pipe_id = p.pipe_id
+    GROUP BY year, p.material
+    ORDER BY year, p.material
+
+- question: Show deterioration of the network (year-on-year change in bursts)
+  sql: >
+    WITH yearly AS (
+      SELECT strftime('%Y', start_date) AS year, COUNT(*) AS burst_count
+      FROM bursts
+      GROUP BY year
+    )
+    SELECT
+      curr.year,
+      curr.burst_count,
+      curr.burst_count - prev.burst_count AS change,
+      ROUND((curr.burst_count - prev.burst_count) * 100.0 / prev.burst_count, 1) AS pct_change
+    FROM yearly curr
+    LEFT JOIN yearly prev ON CAST(curr.year AS INTEGER) = CAST(prev.year AS INTEGER) + 1
+    ORDER BY curr.year
+
+- question: Which materials are deteriorating fastest (year-on-year burst increase)?
+  sql: >
+    WITH yearly AS (
+      SELECT strftime('%Y', b.start_date) AS year, p.material, COUNT(*) AS burst_count
+      FROM bursts b JOIN pipes p ON b.pipe_id = p.pipe_id
+      GROUP BY year, p.material
+    )
+    SELECT
+      curr.material,
+      curr.year,
+      curr.burst_count,
+      curr.burst_count - prev.burst_count AS change,
+      ROUND((curr.burst_count - prev.burst_count) * 100.0 / prev.burst_count, 1) AS pct_change
+    FROM yearly curr
+    LEFT JOIN yearly prev
+      ON curr.material = prev.material
+      AND CAST(curr.year AS INTEGER) = CAST(prev.year AS INTEGER) + 1
+    ORDER BY curr.material, curr.year
+
+- question: Which pipe material has the highest burst rate per 1000km of network?
+  sql: >
+    SELECT
+      p.material,
+      COUNT(b.work_order) AS burst_count,
+      ROUND(SUM(p.length_m) / 1000.0, 1) AS network_km,
+      ROUND(COUNT(b.work_order) * 1000000.0 / SUM(p.length_m), 2) AS burst_rate_per_1000km
+    FROM pipes p
+    LEFT JOIN bursts b ON b.pipe_id = p.pipe_id
+    GROUP BY p.material
+    ORDER BY burst_rate_per_1000km DESC
+
+- question: What is the burst rate per 1000km for 2025?
+  sql: >
+    SELECT
+      ROUND(
+        COUNT(CASE WHEN strftime('%Y', b.start_date) = '2025' THEN b.work_order END)
+        * 1000000.0 / SUM(p.length_m), 2
+      ) AS burst_rate_per_1000km
+    FROM pipes p
+    LEFT JOIN bursts b ON b.pipe_id = p.pipe_id
+
+- question: What is the burst rate per 1000km by year?
+  sql: >
+    SELECT
+      strftime('%Y', b.start_date) AS year,
+      COUNT(b.work_order) AS burst_count,
+      ROUND(COUNT(b.work_order) * 1000000.0 /
+        (SELECT SUM(length_m) FROM pipes), 2) AS burst_rate_per_1000km
+    FROM bursts b
+    GROUP BY year
+    ORDER BY year
+
+- question: Plot the burst rate per 1000km for each year
+  sql: >
+    SELECT
+      strftime('%Y', b.start_date) AS year,
+      COUNT(b.work_order) AS burst_count,
+      ROUND(COUNT(b.work_order) * 1000000.0 /
+        (SELECT SUM(length_m) FROM pipes), 2) AS burst_rate_per_1000km
+    FROM bursts b
+    GROUP BY year
+    ORDER BY year
+
+- question: What is the distribution of bursts by pipe material (count and percentage share)?
+  sql: >
+    SELECT
+      p.material,
+      COUNT(b.work_order) AS burst_count,
+      ROUND(COUNT(b.work_order) * 100.0 / SUM(COUNT(b.work_order)) OVER (), 1) AS pct_of_total
+    FROM bursts b
+    JOIN pipes p ON b.pipe_id = p.pipe_id
+    GROUP BY p.material
+    ORDER BY burst_count DESC
+
+- question: What is the cumulative number of bursts over time?
+  sql: >
+    SELECT
+      strftime('%Y', start_date) AS year,
+      COUNT(*) AS burst_count,
+      SUM(COUNT(*)) OVER (ORDER BY strftime('%Y', start_date)) AS cumulative_bursts
+    FROM bursts
+    GROUP BY year
+    ORDER BY year
+
+- question: Top 5 worst deterioration by material (highest year-on-year percentage increase)
+  sql: >
+    WITH yearly AS (
+      SELECT strftime('%Y', b.start_date) AS year, p.material, COUNT(*) AS burst_count
+      FROM bursts b JOIN pipes p ON b.pipe_id = p.pipe_id
+      GROUP BY year, p.material
+    )
+    SELECT
+      curr.material,
+      curr.year,
+      curr.burst_count,
+      curr.burst_count - prev.burst_count AS change,
+      ROUND((curr.burst_count - prev.burst_count) * 100.0 / prev.burst_count, 1) AS pct_change
+    FROM yearly curr
+    JOIN yearly prev
+      ON curr.material = prev.material
+      AND CAST(curr.year AS INTEGER) = CAST(prev.year AS INTEGER) + 1
+    WHERE prev.burst_count > 0
+    ORDER BY pct_change DESC
+    LIMIT 5
+
+- question: What is the burst rate per 1000km by year and material?
+  sql: >
+    WITH mat_length AS (
+      SELECT material, SUM(length_m) AS total_length FROM pipes GROUP BY material
+    ),
+    yearly_bursts AS (
+      SELECT strftime('%Y', b.start_date) AS year, p.material, COUNT(*) AS burst_count
+      FROM bursts b JOIN pipes p ON b.pipe_id = p.pipe_id GROUP BY year, p.material
+    )
+    SELECT yb.year, yb.material,
+      yb.burst_count,
+      ROUND(yb.burst_count * 1000000.0 / ml.total_length, 2) AS burst_rate_per_1000km
+    FROM yearly_bursts yb JOIN mat_length ml ON yb.material = ml.material
+    ORDER BY yb.year, yb.material
+
+- question: What is the average repair duration in hours by pipe material?
+  sql: >
+    SELECT
+      p.material,
+      ROUND(AVG((julianday(b.end_date) - julianday(b.start_date)) * 24), 1) AS avg_repair_hours,
+      COUNT(*) AS burst_count
+    FROM bursts b
+    JOIN pipes p ON b.pipe_id = p.pipe_id
+    GROUP BY p.material
+    ORDER BY avg_repair_hours DESC
+
+- question: How do burst counts compare across pipe installation decade cohorts?
+  sql: >
+    WITH pipe_cohorts AS (
+      SELECT (install_year / 10) * 10 AS decade_installed,
+        COUNT(*) AS pipe_count, SUM(length_m) AS total_length_m
+      FROM pipes GROUP BY decade_installed
+    ),
+    burst_cohorts AS (
+      SELECT (p.install_year / 10) * 10 AS decade_installed, COUNT(*) AS burst_count
+      FROM bursts b JOIN pipes p ON b.pipe_id = p.pipe_id
+      GROUP BY decade_installed
+    )
+    SELECT pc.decade_installed, pc.pipe_count,
+      ROUND(pc.total_length_m / 1000.0, 1) AS network_km,
+      COALESCE(bc.burst_count, 0) AS burst_count,
+      ROUND(COALESCE(bc.burst_count, 0) * 1000000.0 / pc.total_length_m, 2) AS burst_rate_per_1000km
+    FROM pipe_cohorts pc
+    LEFT JOIN burst_cohorts bc ON pc.decade_installed = bc.decade_installed
+    ORDER BY pc.decade_installed
+
+- question: Which pipe diameter has the highest burst rate per 1000km?
+  sql: >
+    WITH diam_length AS (
+      SELECT diameter_mm, SUM(length_m) AS total_length FROM pipes GROUP BY diameter_mm
+    ),
+    diam_bursts AS (
+      SELECT p.diameter_mm, COUNT(b.work_order) AS burst_count
+      FROM pipes p
+      LEFT JOIN bursts b ON b.pipe_id = p.pipe_id
+      GROUP BY p.diameter_mm
+    )
+    SELECT db.diameter_mm,
+      db.burst_count,
+      ROUND(dl.total_length / 1000.0, 1) AS network_km,
+      ROUND(db.burst_count * 1000000.0 / dl.total_length, 2) AS burst_rate_per_1000km
+    FROM diam_bursts db JOIN diam_length dl ON db.diameter_mm = dl.diameter_mm
+    ORDER BY burst_rate_per_1000km DESC
+
+- question: Give me a summary of the network by material — pipe count, total km, and share
+  sql: >
+    SELECT
+      material,
+      COUNT(*) AS pipe_count,
+      ROUND(SUM(length_m) / 1000.0, 1) AS network_km,
+      ROUND(SUM(length_m) * 100.0 / SUM(SUM(length_m)) OVER (), 1) AS pct_of_network
+    FROM pipes
+    GROUP BY material
+    ORDER BY network_km DESC
+
+- question: Which individual pipes have had the most bursts?
+  sql: >
+    SELECT
+      p.pipe_id,
+      p.material,
+      p.install_year,
+      ROUND(p.length_m / 1000.0, 3) AS length_km,
+      COUNT(b.work_order) AS burst_count
+    FROM pipes p
+    JOIN bursts b ON b.pipe_id = p.pipe_id
+    GROUP BY p.pipe_id, p.material, p.install_year, p.length_m
+    ORDER BY burst_count DESC
+    LIMIT 10

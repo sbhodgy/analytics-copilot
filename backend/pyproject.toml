@@ -1,0 +1,28 @@
+[project]
+name = "analytics-copilot-backend"
+version = "0.1.0"
+description = "Analytics Copilot backend API and agent graph"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "chromadb>=0.6.0",
+    "fastapi>=0.136.1",
+    "langchain>=0.3.0",
+    "langchain-chroma>=0.2.0",
+    "langchain-openai>=0.3.0",
+    "langgraph>=0.3.0",
+    "numpy>=2.4.6",
+    "openai>=1.0.0",
+    "pandas>=3.0.3",
+    "python-dotenv>=1.2.2",
+    "pyyaml>=6.0",
+    "sqlalchemy>=2.0",
+    "uvicorn>=0.30.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
